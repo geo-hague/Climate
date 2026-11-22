@@ -1212,6 +1212,36 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
     updateDepartureBadge('currMonthMinDep', selMonthMinAvg, document.getElementById('monMin').textContent, monthlyYearAvgsMin, 'monthly average');
     updateDepartureBadge('currMonthMaxDep', selMonthMaxAvg, document.getElementById('monMax').textContent, monthlyYearAvgsMax, 'monthly average');
 
+    // SELECTED MONTH & SELECTED YEAR EXTREMES — coldest low and warmest high actually observed,
+    // with every date that tied listed. Month/year are the ones selected up top (e.g. November, 2026).
+    const fmtMD2 = (dateStr) => { const [, m, d] = dateStr.split('-').map(Number); return `${monthNames[m - 1]} ${d}`; };
+    const selYearRows = fullDataset.filter(d => d.DATE && parseInt(d.DATE.split('-')[0]) === sYear);
+
+    const monthLow  = findRecordRows(selMonthYearData, 'tmin', 'min');
+    const monthHigh = findRecordRows(selMonthYearData, 'tmax', 'max');
+    const yearLow   = findRecordRows(selYearRows, 'TMIN', 'min');
+    const yearHigh  = findRecordRows(selYearRows, 'TMAX', 'max');
+
+    const monthDates = (rec) => [...new Set(rec.rows.map(r => `${monthName} ${r.day}`))].join(', ');
+    const yearDates  = (rec) => [...new Set(rec.rows.map(r => fmtMD2(r.DATE)))].join(', ');
+    const setOn = (txt) => txt ? yearSmall(`Set on ${txt}`) : '';
+
+    let yearLatestExtTag = '';
+    if (sYear === systemYear) {
+        const latestYr = latestDateInScope(selYearRows, 'TMAX');
+        if (latestYr) yearLatestExtTag = yearSmall(`Latest Data: ${fmtDate(latestYr)}`);
+    }
+
+    document.getElementById('monthExtMinLabel').innerHTML = `${monthName} ${sYear} Minimum Temperature${monthLow.rows.length ? setOn(monthDates(monthLow)) : ''}${selMonthLatestTag}`;
+    document.getElementById('monthExtMaxLabel').innerHTML = `${monthName} ${sYear} Maximum Temperature${monthHigh.rows.length ? setOn(monthDates(monthHigh)) : ''}${selMonthLatestTag}`;
+    document.getElementById('monthExtMin').textContent = monthLow.value !== null ? convert(monthLow.value).toFixed(1) + unit : '--';
+    document.getElementById('monthExtMax').textContent = monthHigh.value !== null ? convert(monthHigh.value).toFixed(1) + unit : '--';
+
+    document.getElementById('yearExtMinLabel').innerHTML = `${sYear} Minimum Temperature${yearLow.rows.length ? setOn(yearDates(yearLow)) : ''}${yearLatestExtTag}`;
+    document.getElementById('yearExtMaxLabel').innerHTML = `${sYear} Maximum Temperature${yearHigh.rows.length ? setOn(yearDates(yearHigh)) : ''}${yearLatestExtTag}`;
+    document.getElementById('yearExtMin').textContent = yearLow.value !== null ? convert(yearLow.value / 10).toFixed(1) + unit : '--';
+    document.getElementById('yearExtMax').textContent = yearHigh.value !== null ? convert(yearHigh.value / 10).toFixed(1) + unit : '--';
+
     // 5. BOX & LINE TREND PLOTS
     const isDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     const baseLayout = { 
