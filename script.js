@@ -1341,7 +1341,7 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
                 const isPartial = throughDate !== 'December 31';
                 if (isPartial) clauses[0] += ` through ${throughDate}`;
                 if (isPartial && clauses.length > 1 && ytdTempDepart !== null && ytdThrough !== throughDate) clauses[1] += ` through ${ytdThrough}`;
-                sentences.push(`${sYear} ${clauses.join(', and ')}.`);
+                sentences.push(`${isPartial ? 'Year to date' : 'For the full year'}, ${sYear} ${clauses.join(', and ')}.`);
             }
         }
 
