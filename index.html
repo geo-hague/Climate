@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.css" />
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.4.1/dist/MarkerCluster.Default.css" />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=20261223b" />
 </head>
 <body>
 
@@ -84,7 +84,7 @@
   </div>
   <div class="stats-section">
     <!-- Selected day — data tied to the exact date selected -->
-    <details class="card-group" open><summary>Selected Day</summary><div class="group-body">
+    <details class="card-group" open><summary><span class="group-title">Selected Day</span><span class="group-count">6 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <div class="stats-row">
       <div class="stat-card min daily"><span class="stat-label" id="dayMinLabel">Average Minimum Temperature</span><span class="stat-value" id="avgMin">--</span></div>
       <div class="stat-card max daily"><span class="stat-label" id="dayMaxLabel">Average Maximum Temperature</span><span class="stat-value" id="avgMax">--</span></div>
@@ -99,7 +99,7 @@
     </div>
 
     </div></details>
-    <details class="card-group" open><summary>Selected Month &amp; Year</summary><div class="group-body">
+    <details class="card-group" open><summary><span class="group-title">Selected Month &amp; Year</span><span class="group-count">8 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <!-- Selected month — climate normal, then the actual average for the selected year -->
     <div class="stats-row">
       <div class="stat-card min"><span class="stat-label" id="monMinLabel">Average Minimum Temperature</span><span class="stat-value" id="monMin">--</span></div>
@@ -127,7 +127,7 @@
     </div>
 
     </div></details>
-    <details class="card-group"><summary>Monthly &amp; All-Time Records</summary><div class="group-body">
+    <details class="card-group"><summary><span class="group-title">Monthly &amp; All-Time Records</span><span class="group-count">6 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <!-- Climate normals & records — period-wide, not tied to the selected day/year -->
     <div class="stats-row">
       <div class="stat-card min"><span class="stat-label" id="recMonMinLabel">Record Minimum Temperature</span><span class="stat-value" id="recMonMin">--</span></div>
@@ -142,7 +142,7 @@
       <div class="stat-card max"><span class="stat-label" id="allTimeMaxLabel">All-Time Record Maximum Temperature</span><span class="stat-value" id="allTimeMax">--</span></div>
     </div>
     </div></details>
-    <details class="card-group"><summary>Warmest &amp; Coldest Days of the Year</summary><div class="group-body">
+    <details class="card-group"><summary><span class="group-title">Warmest &amp; Coldest Days of the Year</span><span class="group-count">4 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <div class="stats-row">
       <div class="stat-card min"><span class="stat-label" id="coldestMinDayLabel">Day of Average Coldest Minimum Temperature</span><span class="stat-value stat-date" id="coldestMinDay">--</span></div>
       <div class="stat-card max"><span class="stat-label" id="coldestMaxDayLabel">Day of Average Coldest Maximum Temperature</span><span class="stat-value stat-date" id="coldestMaxDay">--</span></div>
@@ -152,7 +152,7 @@
       <div class="stat-card max"><span class="stat-label" id="warmestMaxDayLabel">Day of Average Warmest Maximum Temperature</span><span class="stat-value stat-date" id="warmestMaxDay">--</span></div>
     </div>
     </div></details>
-    <details class="card-group"><summary>Average Frost, Freeze &amp; Hard Freeze Dates</summary><div class="group-body">
+    <details class="card-group"><summary><span class="group-title">Average Frost, Freeze &amp; Hard Freeze Dates</span><span class="group-count">6 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <div class="stats-row">
       <div class="stat-card min"><span class="stat-label" id="lastFrostLabel">Average Last Spring Frost Date</span><span class="stat-value stat-date" id="lastFrost">--</span></div>
       <div class="stat-card min"><span class="stat-label" id="firstFrostLabel">Average First Fall Frost Date</span><span class="stat-value stat-date" id="firstFrost">--</span></div>
@@ -167,7 +167,7 @@
     </div>
 
     </div></details>
-    <details class="card-group"><summary>Record Frost, Freeze &amp; Hard Freeze Dates</summary><div class="group-body">
+    <details class="card-group"><summary><span class="group-title">Record Frost, Freeze &amp; Hard Freeze Dates</span><span class="group-count">12 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <!-- RECORD EARLIEST / LATEST FROST, FREEZE & HARD FREEZE DATES -->
     <div class="stats-row">
       <div class="stat-card min"><span class="stat-label" id="recSpringFrostEarlyLabel">Record Earliest Last Spring Frost Date</span><span class="stat-value stat-date" id="recSpringFrostEarly">--</span></div>
@@ -195,7 +195,7 @@
     </div>
 
     </div></details>
-    <details class="card-group"><summary>First / Last Date Exceeding Temperature Threshold</summary><div class="group-body">
+    <details class="card-group"><summary><span class="group-title">First / Last Date Exceeding Temperature Threshold</span><span class="group-count">Tool</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <!-- FIRST / LAST DATE THRESHOLD -->
     <div id="dateThreshWrap">
       <div id="dateThreshControls">
@@ -237,7 +237,7 @@
     </div>
 
     </div></details>
-    <details class="card-group"><summary>Days Exceeding Temperature Threshold</summary><div class="group-body">
+    <details class="card-group"><summary><span class="group-title">Days Exceeding Temperature Threshold</span><span class="group-count">Tool</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <!-- THRESHOLD DAY COUNTER -->
     <div id="thresholdWrap">
       <div id="thresholdControls">
@@ -275,7 +275,7 @@
   <div class="group-controls"><button type="button" data-expand="1">Expand all</button><button type="button" data-expand="0">Collapse all</button></div>
   <div class="stats-section">
     <!-- Selected month & year — data tied to the current selection -->
-    <details class="card-group" open><summary>Selected Month</summary><div class="group-body">
+    <details class="card-group" open><summary><span class="group-title">Selected Month</span><span class="group-count">6 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <div class="stats-row">
       <div class="stat-card" style="border-bottom: 3px solid #0984e3;"><span class="stat-label" id="precipMonthTotalLabel">Monthly Total Precipitation</span><span class="stat-value" id="precipMonthTotal">--</span></div>
       <div class="stat-card" style="border-bottom: 3px solid #0984e3;"><span class="stat-label" id="precipYearTotalLabel">Annual Total Precipitation</span><span class="stat-value" id="precipYearTotal">--</span></div>
@@ -289,7 +289,7 @@
       <div class="stat-card" style="border-bottom: 3px solid #0984e3;"><span class="stat-label" id="mtdPctNormalLabel">Percent of Normal Month-to-Date</span><span class="stat-value" id="mtdPctNormal">--</span></div>
     </div>
     </div></details>
-    <details class="card-group" open><summary>Year to Date</summary><div class="group-body">
+    <details class="card-group" open><summary><span class="group-title">Year to Date</span><span class="group-count">5 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <div class="stats-row">
       <div class="stat-card" style="border-bottom: 3px solid #0984e3;"><span class="stat-label" id="ytdPrecipLabel">Year-to-Date Precipitation</span><span class="stat-value" id="ytdPrecip">--</span></div>
       <div class="stat-card" style="border-bottom: 3px solid #0984e3;"><span class="stat-label" id="ytdAvgPrecipLabel">Average Year-to-Date Precipitation</span><span class="stat-value" id="ytdAvgPrecip">--</span></div>
@@ -303,7 +303,7 @@
     </div>
 
     </div></details>
-    <details class="card-group"><summary>Normals &amp; Records</summary><div class="group-body">
+    <details class="card-group"><summary><span class="group-title">Normals &amp; Records</span><span class="group-count">8 cards</span><span class="group-chevron" aria-hidden="true"></span></summary><div class="group-body">
     <!-- Climate normals & records — period-wide, not tied to the selected month/year -->
     <div class="stats-row">
       <div class="stat-card" style="border-bottom: 3px solid #0984e3;"><span class="stat-label" id="precipAvgMonthLabel">Monthly Average Precipitation</span><span class="stat-value" id="precipAvgMonth">--</span></div>
@@ -362,7 +362,7 @@
 <script src="https://unpkg.com/leaflet.markercluster@1.4.1/dist/leaflet.markercluster.js"></script>
 <script src="https://unpkg.com/papaparse@5.4.1/papaparse.min.js"></script>
 <script src="https://cdn.plot.ly/plotly-2.24.2.min.js"></script>
-<script src="script.js"></script>
+<script src="script.js?v=20261223b"></script>
 
 <div id="pageSpinner">
   <div class="page-spinner-card">
