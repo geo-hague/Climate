@@ -443,3 +443,53 @@ body.fs-active-lock {
     font-family: inherit;
     text-align: center;
 }
+
+/* Collapsible card groups */
+.card-group { width: 100%; max-width: 1200px; margin: 0 auto; border: 1px solid var(--border, rgba(128,128,128,.3)); border-radius: 10px; background: var(--card-bg, transparent); }
+.card-group > summary { cursor: pointer; list-style: none; padding: 12px 16px; font-weight: 700; font-size: 1rem; display: flex; align-items: center; gap: 8px; user-select: none; }
+.card-group > summary::-webkit-details-marker { display: none; }
+.card-group > summary::before { content: "▸"; display: inline-block; transition: transform .15s; }
+.card-group[open] > summary::before { transform: rotate(90deg); }
+.card-group > .group-body { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 12px 16px; }
+.group-controls { text-align: right; width: 100%; max-width: 1200px; margin: 0 auto 6px; }
+.group-controls button { cursor: pointer; border: 1px solid rgba(128,128,128,.4); background: transparent; color: inherit; border-radius: 6px; padding: 4px 10px; margin-left: 6px; font-size: .85rem; }
+
+/* Wider card grid: 4 across on desktop, 2 across on phones */
+.group-body > .stats-row { flex-wrap: nowrap; }
+.group-body .stat-card { box-sizing: border-box; flex: 1 1 0; width: auto; min-width: 0; max-width: 340px; }
+@media (min-width: 1100px) {
+  .group-body { flex-direction: row !important; flex-wrap: wrap; justify-content: center; align-items: stretch !important; }
+  .group-body > .stats-row { width: calc(50% - 6px); gap: 12px; }
+}
+@media (max-width: 600px) {
+  .group-body { padding: 4px 8px 12px !important; }
+  .group-body .stats-row, .group-body > .stats-row { gap: 8px; }
+  .group-body .stat-card { padding: 12px 6px; }
+  .group-body .stat-label { font-size: .68rem; letter-spacing: .2px; }
+  .group-body .stat-value { font-size: 1.45rem; }
+  .group-body .stat-value.stat-date { font-size: 1.05rem; }
+}
+/* Charts: never wider than the phone screen */
+@media (max-width: 860px) {
+  #climatoWrap .chart-frame, .plot-frame, .window-chart-wrap { min-width: 0 !important; width: 100%; flex-basis: 100% !important; }
+}
+#controls, .card-group { box-sizing: border-box; }
+
+/* Summary line */
+#summaryLine { width: 92%; max-width: 900px; margin: 0 auto 24px; text-align: center; font-size: 1.1rem; line-height: 1.6; box-sizing: border-box; }
+.summary-note { display: block; font-size: .75rem; color: var(--sub-text); }
+
+/* Charts follow the Temperature / Precipitation tabs; timeline charts span the full width */
+.chart-frame.tab-hidden { display: none !important; }
+#plots { width: 92%; max-width: 1200px; margin: 0 auto 60px; padding: 0; }
+.plot-frame { width: calc(50% - 10px); }
+.window-chart-wrap { width: 100%; }
+@media (max-width: 860px) { .plot-frame { width: 100%; } }
+@media (max-width: 600px) {
+  /* Room for the stacked legends (not while full screen) */
+  .chart-frame:not(.fs-active) > #climatoDiv { height: 540px !important; }
+  .chart-frame:not(.fs-active) > #dailyClimatoDiv { height: 620px !important; }
+}
+@media (max-width: 600px) {
+  #climatoDiv, #dailyClimatoDiv { padding-top: 0 !important; padding-bottom: 0 !important; }
+}

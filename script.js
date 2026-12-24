@@ -10,8 +10,18 @@ document.addEventListener('DOMContentLoaded', function() {
   // everything from the raw dataset just to resize it.
   const chartRenderCache = {};
   function renderPlot(id, traces, layout, config) {
+      // Long titles get cut off on phones at the default size
+      if (window.innerWidth < 600 && layout.title && typeof layout.title === 'object') {
+          layout.title = { ...layout.title, font: { size: 10.5 } };
+      }
       chartRenderCache[id] = { traces, layout, config };
       return Plotly.react(id, traces, layout, config);
+  }
+
+  // Plotly can't resize a chart that is hidden under the other tab, so skip those
+  function resizeChart(id) {
+      const el = document.getElementById(id);
+      if (el && el.offsetWidth > 0 && el.data) Plotly.Plots.resize(el);
   }
 
   function showSpinner(msg) {
@@ -71,10 +81,10 @@ document.addEventListener('DOMContentLoaded', function() {
       requestAnimationFrame(() => requestAnimationFrame(() => {
           ALL_CHART_IDS.forEach(id => {
               const cached = chartRenderCache[id];
-              if (!cached || !document.getElementById(id)) return;
+              if (!cached || !document.getElementById(id) || !document.getElementById(id).offsetWidth) return;
               try {
                   Plotly.react(id, cached.traces, cached.layout, cached.config);
-                  Plotly.Plots.resize(id);
+                  resizeChart(id);
               } catch (err) { /* chart not yet drawn */ }
           });
       }));
@@ -136,7 +146,7 @@ document.addEventListener('DOMContentLoaded', function() {
               clearTimeout(debounce);
               debounce = setTimeout(() => {
                   if (window.Plotly) {
-                      try { Plotly.Plots.resize(id); } catch (err) { /* chart not yet drawn */ }
+                      try { resizeChart(id); } catch (err) { /* chart not yet drawn */ }
                   }
               }, 40);
           });
@@ -443,7 +453,7 @@ legend.addTo(map);
 
 // --- INITIALIZE YEAR DROPDOWN ---
 const yearSelect = document.getElementById('yearSelect');
-const currYear = 2026; 
+const currYear = new Date().getFullYear();
 
 for (let y = currYear; y >= 1850; y--) {
     let opt = document.createElement('option');
@@ -559,7 +569,7 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
 
   document.getElementById('todayBtn').addEventListener('click', () => {
       const today = new Date();
-      const currentYear = 2026; 
+      const currentYear = currYear;
 
       document.getElementById('month').value = today.getMonth() + 1;
       populateDays(today.getDate()); // Update the day dropdown options
@@ -570,12 +580,22 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
       triggerProcessAndPlot('Updating...'); // Refresh everything
   });
 
+  // Each chart frame lists the tab(s) it belongs to in data-tabs
+  function showChartsForTab(tab) {
+    document.querySelectorAll('.chart-frame[data-tabs]').forEach(f => {
+      f.classList.toggle('tab-hidden', !f.dataset.tabs.split(' ').includes(tab));
+    });
+  }
+  showChartsForTab('tempTab');
+
   document.querySelectorAll('.card-tab').forEach(btn => {
     btn.addEventListener('click', function() {
       document.querySelectorAll('.card-tab').forEach(b => b.classList.remove('active'));
       this.classList.add('active');
       document.querySelectorAll('.tab-content').forEach(t => t.style.display = 'none');
       document.getElementById(this.dataset.tab).style.display = 'block';
+      showChartsForTab(this.dataset.tab);
+      rerenderChartsForNewSize();
     });
   });
 
@@ -722,7 +742,7 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
     const unit = isF ? "°F" : "°C";
     const convert = (v) => (v == null ? null : (isF ? (v * 9/5 + 32) : v));
     const monthName = monthNames[mIdx - 1];
-    const systemYear = 2026; 
+    const systemYear = currYear;
     const todayDate = new Date();
     const currentSystemMonth = todayDate.getMonth() + 1;
     const isCurrentPartialMonth = (sYear === systemYear && mIdx === currentSystemMonth);
@@ -1039,9 +1059,26 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
     document.getElementById('allTimeMin').textContent = allTimeMin.value !== null ? convert(allTimeMin.value / 10).toFixed(1) + unit : '--';
 
     // YTD PRECIPITATION
-    // Cutoff: Jan 1 of selected year through selected month/day
-    const mdCutoff = `${String(mIdx).padStart(2,'0')}-${String(dReq).padStart(2,'0')}`;
-    const ytdCutoffISO = `${sYear}-${mdCutoff}`;
+    // Cutoff: the selected date, or the latest date with precipitation data if that comes first.
+    // The selected year AND the normals both stop at this same date, so a reporting lag (e.g. data
+    // through Dec 6 when Dec 23 is selected) is never mistaken for a dry spell.
+    const selectedMD = `${String(mIdx).padStart(2,'0')}-${String(dReq).padStart(2,'0')}`;
+    let latestPrcpMD = null;
+    fullDataset.forEach(d => {
+        if (!d.DATE || d.PRCP == null || parseInt(d.DATE.split('-')[0]) !== sYear) return;
+        const md = d.DATE.slice(5);
+        if (md <= selectedMD && (!latestPrcpMD || md > latestPrcpMD)) latestPrcpMD = md;
+    });
+    const hasYtdData = latestPrcpMD !== null;
+    const mdCutoff = latestPrcpMD || selectedMD;
+    const ytdThrough = fmtMonthDay(mdCutoff);
+    // Month-to-date uses the same cutoff, but only if there is data inside the selected month
+    const hasMtdData = hasYtdData && parseInt(mdCutoff.slice(0, 2)) === mIdx;
+    const mtdDay = hasMtdData ? parseInt(mdCutoff.slice(3)) : dReq;
+    const mtdSpan = mtdDay === 1 ? `${monthName} 1` : `${monthName} 1–${mtdDay}`;
+    const precipLagTag = (hasYtdData && mdCutoff < selectedMD)
+        ? yearSmall(`Latest Data: ${ytdThrough}, ${sYear}`) : '';
+    const noMonthDataTag = yearSmall(`No ${monthName} ${sYear} data yet`);
 
     const ytdPrecipTotal = fullDataset
         .filter(d => {
@@ -1066,13 +1103,13 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
                 .reduce((sum, d) => sum + convertPrecip(d.PRCP), 0)
         }));
 
-    const avgYtdPrecip = ytdByYear.length
+    const avgYtdPrecip = (hasYtdData && ytdByYear.length)
         ? ytdByYear.reduce((s, r) => s + r.total, 0) / ytdByYear.length
         : null;
 
     const ytdDelta       = avgYtdPrecip !== null ? ytdPrecipTotal - avgYtdPrecip : null;
     const ytdPctNormal   = (avgYtdPrecip !== null && avgYtdPrecip > 0) ? (ytdPrecipTotal / avgYtdPrecip) * 100 : null;
-    const ytdPctAnnual   = (avgYearPrecip !== null && avgYearPrecip > 0) ? (ytdPrecipTotal / avgYearPrecip) * 100 : null;
+    const ytdPctAnnual   = (hasYtdData && avgYearPrecip !== null && avgYearPrecip > 0) ? (ytdPrecipTotal / avgYearPrecip) * 100 : null;
 
     const deltaColor = ytdDelta === null ? 'var(--sub-text)'
         : ytdDelta > 0.005 ? '#0984e3'    // surplus — blue
@@ -1082,24 +1119,24 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
     const deltaSign = ytdDelta !== null && ytdDelta > 0.005 ? '+' : '';
 
     const ytdLabel = sYear === systemYear
-        ? `${sYear} Year-to-Date Precipitation`
-        : `${sYear} Precipitation through ${monthName} ${dReq}`;
-    const ytdAvgLabel = `Average through ${monthName} ${dReq} ${rangeHtml}`;
+        ? `${sYear} Year-to-Date Precipitation through ${ytdThrough}${precipLagTag}`
+        : `${sYear} Precipitation through ${ytdThrough}${precipLagTag}`;
+    const ytdAvgLabel = `Average Precipitation through ${ytdThrough} ${rangeHtml}`;
 
     document.getElementById('ytdPrecipLabel').innerHTML = ytdLabel;
-    document.getElementById('ytdPrecip').textContent = fmtPrecip(ytdPrecipTotal);
+    document.getElementById('ytdPrecip').textContent = hasYtdData ? fmtPrecip(ytdPrecipTotal) : '--';
 
     document.getElementById('ytdAvgPrecipLabel').innerHTML = ytdAvgLabel;
     document.getElementById('ytdAvgPrecip').textContent = avgYtdPrecip !== null ? fmtPrecip(avgYtdPrecip) : '--';
 
     document.getElementById('ytdDeltaLabel').innerHTML =
-        `Year-to-Date Surplus / Deficit through ${monthName} ${dReq} ${rangeHtml}`;
+        `Year-to-Date Surplus / Deficit through ${ytdThrough} ${rangeHtml}`;
     const ytdDeltaEl = document.getElementById('ytdDelta');
     ytdDeltaEl.textContent = ytdDelta !== null ? `${deltaSign}${fmtPrecip(ytdDelta)}` : '--';
     ytdDeltaEl.style.color = deltaColor;
 
     document.getElementById('ytdPctNormalLabel').innerHTML =
-        `Percent of Normal Year-to-Date through ${monthName} ${dReq} ${rangeHtml}`;
+        `Percent of Normal Year-to-Date through ${ytdThrough} ${rangeHtml}`;
     const ytdPctNormalEl = document.getElementById('ytdPctNormal');
     ytdPctNormalEl.textContent = ytdPctNormal !== null ? `${ytdPctNormal.toFixed(0)}%` : '--';
     ytdPctNormalEl.style.color = ytdPctNormal === null ? 'var(--sub-text)'
@@ -1119,7 +1156,7 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
             const p = d.DATE.split('-');
             return parseInt(p[0]) === sYear
                 && parseInt(p[1]) === mIdx
-                && parseInt(p[2]) <= dReq;
+                && parseInt(p[2]) <= mtdDay;
         })
         .reduce((sum, d) => sum + convertPrecip(d.PRCP), 0);
 
@@ -1133,12 +1170,12 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
                     const p = d.DATE.split('-');
                     return parseInt(p[0]) === y
                         && parseInt(p[1]) === mIdx
-                        && parseInt(p[2]) <= dReq;
+                        && parseInt(p[2]) <= mtdDay;
                 })
                 .reduce((sum, d) => sum + convertPrecip(d.PRCP), 0)
         }));
 
-    const avgMtdPrecip = mtdByYear.length
+    const avgMtdPrecip = (hasMtdData && mtdByYear.length)
         ? mtdByYear.reduce((s, r) => s + r.total, 0) / mtdByYear.length
         : null;
 
@@ -1152,22 +1189,22 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
     const mtdDeltaSign = mtdDelta !== null && mtdDelta > 0.005 ? '+' : '';
 
     document.getElementById('mtdPrecipLabel').innerHTML =
-        `${monthName} 1–${dReq}, ${sYear} Precipitation`;
-    document.getElementById('mtdPrecip').textContent = fmtPrecip(mtdPrecipTotal);
+        `${mtdSpan}, ${sYear} Precipitation${hasMtdData ? precipLagTag : noMonthDataTag}`;
+    document.getElementById('mtdPrecip').textContent = hasMtdData ? fmtPrecip(mtdPrecipTotal) : '--';
 
     document.getElementById('mtdAvgPrecipLabel').innerHTML =
-        `Average ${monthName} 1–${dReq} Precipitation ${rangeHtml}`;
+        `Average ${mtdSpan} Precipitation ${rangeHtml}`;
     document.getElementById('mtdAvgPrecip').textContent =
         avgMtdPrecip !== null ? fmtPrecip(avgMtdPrecip) : '--';
 
     document.getElementById('mtdDeltaLabel').innerHTML =
-        `${monthName} 1–${dReq} Surplus / Deficit ${rangeHtml}`;
+        `${mtdSpan} Surplus / Deficit ${rangeHtml}`;
     const mtdDeltaEl = document.getElementById('mtdDelta');
     mtdDeltaEl.textContent = mtdDelta !== null ? `${mtdDeltaSign}${fmtPrecip(mtdDelta)}` : '--';
     mtdDeltaEl.style.color = mtdDeltaColor;
 
     document.getElementById('mtdPctNormalLabel').innerHTML =
-        `Percent of Normal ${monthName} 1–${dReq} Precipitation ${rangeHtml}`;
+        `Percent of Normal ${mtdSpan} Precipitation ${rangeHtml}`;
     const mtdPctNormalEl = document.getElementById('mtdPctNormal');
     mtdPctNormalEl.textContent = mtdPctNormal !== null ? `${mtdPctNormal.toFixed(0)}%` : '--';
     mtdPctNormalEl.style.color = mtdPctNormal === null ? 'var(--sub-text)'
@@ -1195,22 +1232,54 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
     document.getElementById('currMonthMin').textContent = selMonthMinAvg !== null ? selMonthMinAvg.toFixed(1) + unit : "--";
     document.getElementById('currMonthMax').textContent = selMonthMaxAvg !== null ? selMonthMaxAvg.toFixed(1) + unit : "--";
 
-    // Reference distribution for the departure badge: one average per normals-period year for this calendar month
-    const monthlyYearGroups = {};
-    periodData.forEach(r => {
-        if (!monthlyYearGroups[r.year]) monthlyYearGroups[r.year] = { tmax: [], tmin: [] };
-        if (r.tmax !== null) monthlyYearGroups[r.year].tmax.push(convert(r.tmax));
-        if (r.tmin !== null) monthlyYearGroups[r.year].tmin.push(convert(r.tmin));
-    });
-    const monthlyYearAvgsMax = Object.values(monthlyYearGroups)
-        .map(g => g.tmax.length ? g.tmax.reduce((a, b) => a + b, 0) / g.tmax.length : null)
-        .filter(v => v !== null);
-    const monthlyYearAvgsMin = Object.values(monthlyYearGroups)
-        .map(g => g.tmin.length ? g.tmin.reduce((a, b) => a + b, 0) / g.tmin.length : null)
-        .filter(v => v !== null);
+    // Departure badge: compare like with like. If the selected month only has data through, say, the
+    // 6th, the normal is also averaged over the 1st-6th rather than the whole month.
+    const daysInSelMonth = new Date(sYear, mIdx, 0).getDate();
+    const monthDeparture = (field, actualAvg, badgeId) => {
+        const days = selMonthYearData.filter(d => d[field] !== null).map(d => d.day);
+        if (!days.length || actualAvg === null) { document.getElementById(badgeId).textContent = ''; return null; }
+        const lastDay = Math.max(...days);
+        const partial = lastDay < daysInSelMonth;
+        const refRows = periodData.filter(r => r[field] !== null && (!partial || r.day <= lastDay));
+        const byYear = {};
+        refRows.forEach(r => { (byYear[r.year] = byYear[r.year] || []).push(convert(r[field])); });
+        const yearAvgs = Object.values(byYear).map(v => v.reduce((a, b) => a + b, 0) / v.length);
+        if (!refRows.length) { document.getElementById(badgeId).textContent = ''; return null; }
+        const normal = refRows.reduce((t, r) => t + convert(r[field]), 0) / refRows.length;
+        const span = lastDay === 1 ? `${monthName} 1` : `${monthName} 1–${lastDay}`;
+        updateDepartureBadge(badgeId, actualAvg, normal.toFixed(1), yearAvgs,
+            partial ? `${span} average of ${normal.toFixed(1)}${unit}` : 'monthly average');
+        return { diff: actualAvg - normal, lastDay, partial };
+    };
+    const monthMinDepart = monthDeparture('tmin', selMonthMinAvg, 'currMonthMinDep');
+    const monthMaxDepart = monthDeparture('tmax', selMonthMaxAvg, 'currMonthMaxDep');
 
-    updateDepartureBadge('currMonthMinDep', selMonthMinAvg, document.getElementById('monMin').textContent, monthlyYearAvgsMin, 'monthly average');
-    updateDepartureBadge('currMonthMaxDep', selMonthMaxAvg, document.getElementById('monMax').textContent, monthlyYearAvgsMax, 'monthly average');
+    // SUMMARY LINE — one plain sentence on how the selected month and year compare to normal
+    {
+        const parts = [];
+        if (monthMinDepart && monthMaxDepart) {
+            const diff = (monthMinDepart.diff + monthMaxDepart.diff) / 2;
+            const amt = Math.abs(diff).toFixed(1);
+            const lastDay = Math.min(monthMinDepart.lastDay, monthMaxDepart.lastDay);
+            const live = isCurrentPartialMonth;
+            const when = (monthMinDepart.partial || monthMaxDepart.partial) ? ` through ${monthName} ${lastDay}` : '';
+            const how = amt === '0.0' ? (live ? 'is running right at normal' : 'was right at normal')
+                : `${live ? 'is running' : 'was'} <b style="color:var(${diff > 0 ? '--max-color' : '--min-color'})">${amt}${unit} ${diff > 0 ? 'warmer' : 'cooler'}</b> than normal`;
+            parts.push(`${monthName} ${sYear} ${how}${when}.`);
+        } else {
+            parts.push(`No ${monthName} ${sYear} temperature data yet.`);
+        }
+        if (ytdDelta !== null) {
+            const amt = fmtPrecip(Math.abs(ytdDelta));
+            const verb = sYear === systemYear ? 'is' : 'was';
+            const how = Math.abs(ytdDelta) <= 0.005 ? `${verb} right at normal`
+                : `${verb} <b style="color:${deltaColor}">${amt} ${ytdDelta > 0 ? 'above' : 'below'}</b> normal`;
+            parts.push(`${sYear} precipitation ${how} through ${ytdThrough}${ytdPctNormal !== null ? ` (${ytdPctNormal.toFixed(0)}% of normal)` : ''}.`);
+        }
+        const sumEl = document.getElementById('summaryLine');
+        sumEl.innerHTML = `${parts.join(' ')}<span class="summary-note">Compared with ${rangeText} normals</span>`;
+        sumEl.style.display = 'block';
+    }
 
     // SELECTED MONTH & SELECTED YEAR EXTREMES — coldest low and warmest high actually observed,
     // with every date that tied listed. Month/year are the ones selected up top (e.g. November, 2026).
@@ -1248,7 +1317,7 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
       paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)',
       font: { color: isDark ? "#e0e0e0" : "#2d3436", family: 'Inter, sans-serif', size: 10 },
       yaxis: { title: unit, gridcolor: isDark ? "#333" : "#f1f2f6", zeroline: false }, 
-      margin: { t: 60, b: 40, l: 40, r: 20 }, template: isDark ? 'plotly_dark' : 'plotly_white'
+      margin: { t: 60, b: 40, l: 40, r: 30 }, template: isDark ? 'plotly_dark' : 'plotly_white'
     };
 
     if(dailyRows.length > 0) {
@@ -1282,7 +1351,7 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
             marker: {color: '#ff7675'},
             hovertemplate: 'Year: %{text}<br>Temp: %{y:.1f}' + unit + '<extra></extra>'
         }
-      ], { ...baseLayout, title: {
+      ], { ...baseLayout, showlegend: false, title: {
             text: `<b>${monthName} ${dReq} Temperature Distribution (${rangeText})</b><br>${lastStation.name}, ${lastStation.state}`,
             x: 0.5,
             xanchor: 'center'
@@ -1391,7 +1460,7 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
 
     // Efficient: precompute M/D averages only once per unique calendar day (≤366)
     const rangeS = currentRange.start === 0 ? 1900 : currentRange.start;
-    const rangeE = currentRange.end >= 9000 ? 2025 : currentRange.end;
+    const rangeE = currentRange.end >= 9000 ? currYear - 1 : currentRange.end;
     const mdAvgCache = {};
     [...new Set(windowDates.map(d => d.slice(5)))].forEach(md => {
         const [m, day] = md.split('-').map(Number);
@@ -1400,8 +1469,8 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
             return parseInt(p[1]) === m && parseInt(p[2]) === day &&
                    parseInt(p[0]) >= rangeS && parseInt(p[0]) <= rangeE;
         });
-        const tmaxVals = matches.map(r => convert(r.TMAX / 10)).filter(v => v !== null);
-        const tminVals = matches.map(r => convert(r.TMIN / 10)).filter(v => v !== null);
+        const tmaxVals = matches.map(r => r.TMAX == null ? null : convert(r.TMAX / 10)).filter(v => v !== null);
+        const tminVals = matches.map(r => r.TMIN == null ? null : convert(r.TMIN / 10)).filter(v => v !== null);
         mdAvgCache[md] = {
             avgMax: tmaxVals.length ? tmaxVals.reduce((a, b) => a + b, 0) / tmaxVals.length : null,
             avgMin: tminVals.length ? tminVals.reduce((a, b) => a + b, 0) / tminVals.length : null,
@@ -1581,7 +1650,7 @@ function updateDateThresholdCard() {
     // For every year: the first and last date (ISO strings sort chronologically) that meets the condition,
     // plus which years have any usable data at all (so "reached in N of M years" is meaningful)
     const rangeS = currentRange.start === 0 ? 1900 : currentRange.start;
-    const rangeE = currentRange.end >= 9000 ? 2025 : currentRange.end;
+    const rangeE = currentRange.end >= 9000 ? currYear - 1 : currentRange.end;
     const rangeText = currentRange.start === 0 ? 'All Data' : `${currentRange.start}-${currentRange.end}`;
 
     const perYear = {};
@@ -1631,7 +1700,12 @@ function updateDateThresholdCard() {
     }
 
     // Departure of the selected year's date from the average date
-    if (selDate && avgDoy !== null) {
+    const seasonOpen = which === 'last' && latestDate && latestDate.slice(5) < seasonEnd;
+    if (selDate && avgDoy !== null && seasonOpen && calDoy(selDate) < avgDoy) {
+        // Could still happen again later in the season, so "earlier than average" would be premature
+        depEl.style.color = 'var(--sub-text)';
+        depEl.textContent = `Latest so far, data runs through ${doyToDateStr(calDoy(latestDate))}`;
+    } else if (selDate && avgDoy !== null) {
         const diff = Math.round(calDoy(selDate) - avgDoy);
         depEl.style.color = 'var(--sub-text)';
         if (diff === 0) depEl.textContent = 'On the average date';
@@ -1690,29 +1764,42 @@ function updateThresholdCard() {
 
     // Normal — average qualifying-day count per year across the selected climate-normal period
     const rangeS = currentRange.start === 0 ? 1900 : currentRange.start;
-    const rangeE = currentRange.end >= 9000 ? 2025 : currentRange.end;
+    const rangeE = currentRange.end >= 9000 ? currYear - 1 : currentRange.end;
     const rangeText = currentRange.start === 0 ? 'All Data' : `${currentRange.start}-${currentRange.end}`;
 
-    const countsByYear = {};
+    // If the selected year's data stops partway through, count each normals year through that same
+    // date too, so a year in progress is not compared against full 365-day counts.
+    let fieldLatestMD = null;
+    yearRows.forEach(d => { const md = d.DATE.slice(5); if (d[field] != null && (!fieldLatestMD || md > fieldLatestMD)) fieldLatestMD = md; });
+    const partialYear = fieldLatestMD !== null && fieldLatestMD < '12-31';
+    const throughText = partialYear ? `${monthNames[parseInt(fieldLatestMD.slice(0, 2)) - 1]} ${parseInt(fieldLatestMD.slice(3))}` : '';
+
+    const countsByYear = {}, fullCountsByYear = {};
     fullDataset.forEach(d => {
         if (!d.DATE) return;
         const y = parseInt(d.DATE.split('-')[0]);
         if (y < rangeS || y > rangeE) return;
         const raw = d[field];
         if (raw == null) return;
-        if (!(y in countsByYear)) countsByYear[y] = 0;
-        if (meetsCondition(convert(raw / 10))) countsByYear[y]++;
+        if (!(y in fullCountsByYear)) { fullCountsByYear[y] = 0; countsByYear[y] = 0; }
+        if (!meetsCondition(convert(raw / 10))) return;
+        fullCountsByYear[y]++;
+        if (!partialYear || d.DATE.slice(5) <= fieldLatestMD) countsByYear[y]++;
     });
-    const normalCounts = Object.values(countsByYear);
-    const avgCount = normalCounts.length ? normalCounts.reduce((a, b) => a + b, 0) / normalCounts.length : null;
+    const meanOf = (obj) => { const v = Object.values(obj); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+    const avgCount = meanOf(countsByYear);
+    const avgFullCount = meanOf(fullCountsByYear);
 
-    countLabelEl.textContent = `Days ${compareLabel} ${threshold}${unit} (${fieldLabel}) in ${sYear}`;
-    countEl.textContent = `${yearCount} days`;
+    countLabelEl.textContent = `Days ${compareLabel} ${threshold}${unit} (${fieldLabel}) in ${sYear}${partialYear ? ` through ${throughText}` : ''}`;
+    countEl.textContent = fieldLatestMD ? `${yearCount} days` : '--';
 
-    normalLabelEl.textContent = `Average Days ${compareLabel} ${threshold}${unit} (${fieldLabel}) — ${rangeText}`;
+    normalLabelEl.textContent = `Average Days ${compareLabel} ${threshold}${unit} (${fieldLabel})${partialYear ? ` through ${throughText}` : ''} — ${rangeText}`;
     normalEl.textContent = avgCount !== null ? `${avgCount.toFixed(1)} days` : '--';
+    const fullYearEl = document.getElementById('threshFullYear');
+    fullYearEl.style.color = 'var(--sub-text)';
+    fullYearEl.textContent = (partialYear && avgFullCount !== null) ? `Full-year average: ${avgFullCount.toFixed(1)} days` : '';
 
-    if (avgCount === null || avgCount === 0) {
+    if (!fieldLatestMD || avgCount === null || avgCount === 0) {
         depEl.textContent = '';
     } else {
         const diff = yearCount - avgCount;
@@ -1748,7 +1835,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
     const jan1Annotations = dates
         .filter(d => d.slice(5) === '01-01')
         .map(d => ({
-            x: d, yref: 'paper', y: 1.02, yanchor: 'bottom',
+            x: d, yref: 'paper', y: 0.99, yanchor: 'top',
             text: `<b>${d.slice(0, 4)}</b>`,
             showarrow: false, xanchor: 'center',
             font: { size: 10, color: isDark ? '#a0a0a0' : '#636e72' }
@@ -1825,9 +1912,9 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             gridcolor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)',
             automargin: true,
             rangeslider: { visible: false },
-            rangeselector: { buttons: rangeselectorButtons, ...rangeselectorStyle, x: 0, y: 1.18 }
+            rangeselector: { buttons: rangeselectorButtons, ...rangeselectorStyle, x: 0, y: 1.01, yanchor: 'bottom' }
         },
-        margin: { t: 80, b: 80, l: 55, r: 20 },
+        margin: { t: 105, b: 80, l: 55, r: 20 },
         legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.45 },
         hovermode: 'closest',
         annotations: jan1Annotations
@@ -1835,14 +1922,14 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
 
     const plotConfig = {
         scrollZoom: true,
-        displayModeBar: true,
+        displayModeBar: window.innerWidth >= 600, // its icons cover the chart title on phones
         modeBarButtonsToRemove: ['select2d','lasso2d','autoScale2d','resetScale2d','toImage','zoomIn2d','zoomOut2d'],
         displaylogo: false
     };
 
     renderPlot('windowTempDiv', tempTraces, {
         ...baseLayout,
-        title: { text: `<b>${sYear} Temperature vs ${rangeText} Normals</b><br>${lastStation.name}, ${lastStation.state}`, x: 0.5, xanchor: 'center' },
+        title: { text: `<b>${sYear} Temperature vs ${rangeText} Normals</b><br>${lastStation.name}, ${lastStation.state}`, x: 0.5, xanchor: 'center', y: 0.96, yanchor: 'top' },
         yaxis: { title: tempUnit, range: yTempRange, gridcolor: isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.05)' }
     }, plotConfig);
 
@@ -1874,7 +1961,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
 
     renderPlot('windowPrecipDiv', [precipTrace], {
         ...baseLayout,
-        title: { text: precipTitle(initialTotal), x: 0.5, xanchor: 'center' },
+        title: { text: precipTitle(initialTotal), x: 0.5, xanchor: 'center', y: 0.96, yanchor: 'top' },
         yaxis: {
             title: precipUnit,
             range: [0, precipYMax],
@@ -1902,8 +1989,8 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
         }, 200);
     });
 
-    Plotly.Plots.resize('windowTempDiv');
-    Plotly.Plots.resize('windowPrecipDiv');
+    resizeChart('windowTempDiv');
+    resizeChart('windowPrecipDiv');
 }
 
   
@@ -1911,7 +1998,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
       const charts = ['boxDiv', 'lineDiv', 'windowTempDiv', 'windowPrecipDiv', 'climatoDiv', 'dailyClimatoDiv'];
       charts.forEach(id => {
           const el = document.getElementById(id);
-          if (el) Plotly.Plots.resize(el);
+          resizeChart(id);
       });
   });
 
@@ -1929,7 +2016,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
     };
 
     let rangeS = currentRange.start === 0 ? 1900 : currentRange.start;
-    let rangeE = currentRange.end >= 9000 ? 2025 : currentRange.end;
+    let rangeE = currentRange.end >= 9000 ? currYear - 1 : currentRange.end;
 
     const monthLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
     const avgMaxByMonth = [], avgMinByMonth = [], avgPrecipByMonth = [];
@@ -1959,7 +2046,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: monthLabels, y: avgPrecipByMonth,
             type: 'bar',
             name: 'Avg Monthly Precip',
-            marker: { color: 'rgba(9,132,227,0.55)', line: { width: 0 } },
+            marker: { color: 'rgba(9,132,227,0.25)', line: { width: 0 } },
             yaxis: 'y',
             hovertemplate: '%{x}<br>Avg Precip: %{y:.2f}' + precipUnit + '<extra></extra>'
         },
@@ -1975,7 +2062,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: monthLabels, y: avgMinByMonth,
             type: 'scatter', mode: 'lines+markers',
             name: 'Avg Monthly Min Temp',
-            line: { color: '#74b9ff', width: 2.5 }, marker: { size: 6 },
+            line: { color: '#1e6fd9', width: 2.5 }, marker: { size: 6 },
             yaxis: 'y2',
             hovertemplate: '%{x}<br>Avg Min: %{y:.1f}' + tempUnit + '<extra></extra>'
         }
@@ -2006,14 +2093,14 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             gridcolor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)',
             automargin: true
         },
-        legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.18, font: { size: 10 } },
+        legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: window.innerWidth < 600 ? -0.1 : -0.18, font: { size: 10 } },
         margin: { t: 70, b: 80, l: 65, r: 65 },
         bargap: 0.2
     };
 
     renderPlot('climatoDiv', traces, layout, { displayModeBar: false, responsive: true });
     // Force resize after layout settles to fix half-render on first load
-    requestAnimationFrame(() => Plotly.Plots.resize('climatoDiv'));
+    requestAnimationFrame(() => resizeChart('climatoDiv'));
   }
 
   function renderDailyClimatograph(rangeText, sYear) {
@@ -2030,7 +2117,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
     };
 
     let rangeS = currentRange.start === 0 ? 1900 : currentRange.start;
-    let rangeE = currentRange.end >= 9000 ? 2025 : currentRange.end;
+    let rangeE = currentRange.end >= 9000 ? currYear - 1 : currentRange.end;
 
     // Ordered list of calendar dates for one reference leap year, so Feb 29 lines up in the right spot
     const refYear = 2024;
@@ -2113,7 +2200,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: dates, y: cumulativePrecip,
             type: 'bar',
             name: 'Avg Cumulative Precip',
-            marker: { color: 'rgba(9,132,227,0.55)', line: { width: 0 } },
+            marker: { color: 'rgba(9,132,227,0.25)', line: { width: 0 } },
             yaxis: 'y',
             hovertemplate: '%{x|%b %d}<br>Cumulative Precip: %{y:.2f}' + precipUnit + '<extra></extra>'
         },
@@ -2121,7 +2208,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: dates, y: actualCumulativePrecip,
             type: 'scatter', mode: 'lines',
             name: `${sYear} Precip`,
-            line: { color: '#08306b', width: 2.5 },
+            line: { color: isDark ? '#ffffff' : '#08306b', width: 2.5 },
             yaxis: 'y',
             connectgaps: true,
             hovertemplate: '%{x|%b %d}<br>' + sYear + ' Cumulative Precip: %{y:.2f}' + precipUnit + '<extra></extra>'
@@ -2139,7 +2226,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: dates, y: avgMinByDay,
             type: 'scatter', mode: 'lines',
             name: 'Avg Min Temp',
-            line: { color: '#74b9ff', width: 2 },
+            line: { color: '#2f86eb', width: 2 },
             yaxis: 'y2',
             connectgaps: true,
             hovertemplate: '%{x|%b %d}<br>Avg Min: %{y:.1f}' + tempUnit + '<extra></extra>'
@@ -2148,7 +2235,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: dates, y: actualMaxByDay,
             type: 'scatter', mode: 'lines',
             name: `${sYear} Max Temp`,
-            line: { color: '#8b0000', width: 1.6 },
+            line: { color: isDark ? '#ff2d2d' : '#8b0000', width: 1.6 },
             yaxis: 'y2',
             connectgaps: true,
             hovertemplate: '%{x|%b %d}<br>' + sYear + ' Max: %{y:.1f}' + tempUnit + '<extra></extra>'
@@ -2157,7 +2244,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: dates, y: actualMinByDay,
             type: 'scatter', mode: 'lines',
             name: `${sYear} Min Temp`,
-            line: { color: '#1a237e', width: 1.6 },
+            line: { color: isDark ? '#a3b1ff' : '#1a237e', width: 1.6 },
             yaxis: 'y2',
             connectgaps: true,
             hovertemplate: '%{x|%b %d}<br>' + sYear + ' Min: %{y:.1f}' + tempUnit + '<extra></extra>'
@@ -2194,14 +2281,22 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             gridcolor: isDark ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.05)',
             automargin: true
         },
-        legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: -0.24, font: { size: 9.5 } },
+        legend: { orientation: 'h', x: 0.5, xanchor: 'center', y: window.innerWidth < 600 ? -0.1 : -0.24, font: { size: 9.5 } },
         margin: { t: 70, b: 100, l: 65, r: 65 },
         bargap: 0
     };
 
     renderPlot('dailyClimatoDiv', traces, layout, { displayModeBar: false, responsive: true });
     // Force resize after layout settles to fix half-render on first load
-    requestAnimationFrame(() => Plotly.Plots.resize('dailyClimatoDiv'));
+    requestAnimationFrame(() => resizeChart('dailyClimatoDiv'));
   }
 
+
+  // Expand / collapse all card groups within a tab
+  document.querySelectorAll('.group-controls button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var open = b.getAttribute('data-expand') === '1';
+      b.closest('.tab-content').querySelectorAll('details.card-group').forEach(function (d) { d.open = open; });
+    });
+  });
 });
