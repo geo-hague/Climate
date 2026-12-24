@@ -1254,30 +1254,99 @@ document.getElementById('yearSelect').addEventListener('change', (e) => {
     const monthMinDepart = monthDeparture('tmin', selMonthMinAvg, 'currMonthMinDep');
     const monthMaxDepart = monthDeparture('tmax', selMonthMaxAvg, 'currMonthMaxDep');
 
-    // SUMMARY LINE — one plain sentence on how the selected month and year compare to normal
+    // YEAR-TO-DATE TEMPERATURE — the selected year's average temperature so far versus the normals
+    // for the SAME stretch of the calendar (Jan 1 through the latest date with data), never the full year.
+    let ytdTempDepart = null, ytdTempThrough = '';
     {
-        const parts = [];
-        if (monthMinDepart && monthMaxDepart) {
-            const diff = (monthMinDepart.diff + monthMaxDepart.diff) / 2;
+        let cutMD = null;
+        fullDataset.forEach(d => {
+            if (!d.DATE || parseInt(d.DATE.split('-')[0]) !== sYear || (d.TMAX == null && d.TMIN == null)) return;
+            const md = d.DATE.slice(5);
+            if (md <= selectedMD && (!cutMD || md > cutMD)) cutMD = md;
+        });
+        if (cutMD) {
+            const sums = {};   // year -> { tmax: [sum, n], tmin: [sum, n] }
+            fullDataset.forEach(d => {
+                if (!d.DATE) return;
+                const y = parseInt(d.DATE.split('-')[0]);
+                if (d.DATE.slice(5) > cutMD) return;
+                if (y !== sYear && (y < ytdRangeS || y > ytdRangeE)) return;
+                const o = sums[y] || (sums[y] = { tmax: [0, 0], tmin: [0, 0] });
+                if (d.TMAX != null) { o.tmax[0] += convert(d.TMAX / 10); o.tmax[1]++; }
+                if (d.TMIN != null) { o.tmin[0] += convert(d.TMIN / 10); o.tmin[1]++; }
+            });
+            const yearMean = (y, f) => (sums[y] && sums[y][f][1]) ? sums[y][f][0] / sums[y][f][1] : null;
+            const normalMean = (f) => {
+                const v = Object.keys(sums).map(Number).filter(y => y >= ytdRangeS && y <= ytdRangeE && y !== undefined)
+                    .map(y => yearMean(y, f)).filter(x => x !== null);
+                return v.length ? v.reduce((p, q) => p + q, 0) / v.length : null;
+            };
+            const dMax = yearMean(sYear, 'tmax'), dMin = yearMean(sYear, 'tmin');
+            const nMax = normalMean('tmax'), nMin = normalMean('tmin');
+            if (dMax !== null && dMin !== null && nMax !== null && nMin !== null) {
+                ytdTempDepart = ((dMax - nMax) + (dMin - nMin)) / 2;
+                ytdTempThrough = fmtMonthDay(cutMD);
+            }
+        }
+    }
+
+    // SUMMARY LINE — two plain sentences: the selected month, then the year so far. Each gives the
+    // average temperature and the precipitation compared with normal for the same stretch of days.
+    {
+        const RED = '#d63031', BLUE = '#0984e3';
+        const tempClause = (diff, live) => {
             const amt = Math.abs(diff).toFixed(1);
-            const lastDay = Math.min(monthMinDepart.lastDay, monthMaxDepart.lastDay);
+            if (amt === '0.0') return `${live ? 'is averaging' : 'averaged'} right at normal`;
+            return `${live ? 'is averaging' : 'averaged'} <b style="color:${diff > 0 ? RED : BLUE}">${amt}${unit} ${diff > 0 ? 'warmer' : 'cooler'}</b> than normal`;
+        };
+        const precipClause = (delta, pct, live) => {
+            const verb = live ? 'is' : 'was';
+            const pctText = pct !== null ? ` (${pct.toFixed(0)}% of normal)` : '';
+            if (Math.abs(delta) <= 0.005) return `precipitation ${verb} right at normal${pctText}`;
+            return `precipitation ${verb} <b style="color:${delta > 0 ? BLUE : RED}">${fmtPrecip(Math.abs(delta))} ${delta > 0 ? 'above' : 'below'}</b> normal${pctText}`;
+        };
+        const sentences = [];
+        const hasMonthPrecipData = fullDataset.some(d => d.PRCP != null && d.DATE && parseInt(d.DATE.slice(0, 4)) === sYear && parseInt(d.DATE.slice(5, 7)) === mIdx);
+
+        // Selected month
+        {
             const live = isCurrentPartialMonth;
-            const when = (monthMinDepart.partial || monthMaxDepart.partial) ? ` through ${monthName} ${lastDay}` : '';
-            const how = amt === '0.0' ? (live ? 'is running right at normal' : 'was right at normal')
-                : `${live ? 'is running' : 'was'} <b style="color:var(${diff > 0 ? '--max-color' : '--min-color'})">${amt}${unit} ${diff > 0 ? 'warmer' : 'cooler'}</b> than normal`;
-            parts.push(`${monthName} ${sYear} ${how}${when}.`);
-        } else {
-            parts.push(`No ${monthName} ${sYear} temperature data yet.`);
+            const clauses = [];
+            let tempThrough = '';
+            if (monthMinDepart && monthMaxDepart) {
+                const diff = (monthMinDepart.diff + monthMaxDepart.diff) / 2;
+                const lastDay = Math.min(monthMinDepart.lastDay, monthMaxDepart.lastDay);
+                if (monthMinDepart.partial || monthMaxDepart.partial) tempThrough = `${monthName} ${lastDay}`;
+                clauses.push(`${tempClause(diff, live)}${tempThrough ? ' through ' + tempThrough : ''}`);
+            }
+            if (live && mtdDelta !== null) {
+                const precipThrough = hasMtdData ? `${monthName} ${mtdDay}` : '';
+                clauses.push(`${precipClause(mtdDelta, mtdPctNormal, true)}${precipThrough && precipThrough !== tempThrough && mtdDay < daysInSelMonth ? ' through ' + precipThrough : ''}`);
+            } else if (!live && avgMonthPrecip !== null && avgMonthPrecip > 0 && hasMonthPrecipData) {
+                // A finished month: compare the whole month's total with the average month
+                clauses.push(precipClause(monthPrecipTotal - avgMonthPrecip, (monthPrecipTotal / avgMonthPrecip) * 100, false));
+            }
+            sentences.push(clauses.length ? `${monthName} ${sYear} ${clauses.join(', and ')}.`
+                : `No ${monthName} ${sYear} data yet.`);
         }
-        if (ytdDelta !== null) {
-            const amt = fmtPrecip(Math.abs(ytdDelta));
-            const verb = sYear === systemYear ? 'is' : 'was';
-            const how = Math.abs(ytdDelta) <= 0.005 ? `${verb} right at normal`
-                : `${verb} <b style="color:${deltaColor}">${amt} ${ytdDelta > 0 ? 'above' : 'below'}</b> normal`;
-            parts.push(`${sYear} precipitation ${how} through ${ytdThrough}${ytdPctNormal !== null ? ` (${ytdPctNormal.toFixed(0)}% of normal)` : ''}.`);
+
+        // Selected year so far
+        {
+            const live = sYear === systemYear;
+            const clauses = [];
+            if (ytdTempDepart !== null) clauses.push(tempClause(ytdTempDepart, live));
+            if (ytdDelta !== null) clauses.push(precipClause(ytdDelta, ytdPctNormal, live));
+            if (clauses.length) {
+                const throughDate = ytdTempDepart !== null ? ytdTempThrough : ytdThrough;
+                const isPartial = throughDate !== 'December 31';
+                if (isPartial) clauses[0] += ` through ${throughDate}`;
+                if (isPartial && clauses.length > 1 && ytdTempDepart !== null && ytdThrough !== throughDate) clauses[1] += ` through ${ytdThrough}`;
+                sentences.push(`${sYear} ${clauses.join(', and ')}.`);
+            }
         }
+
         const sumEl = document.getElementById('summaryLine');
-        sumEl.innerHTML = `${parts.join(' ')}<span class="summary-note">Compared with ${rangeText} normals</span>`;
+        sumEl.innerHTML = `${sentences.join(' ')}<span class="summary-note">Compared with ${rangeText} normals</span>`;
         sumEl.style.display = 'block';
     }
 
@@ -2226,7 +2295,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: dates, y: avgMinByDay,
             type: 'scatter', mode: 'lines',
             name: 'Avg Min Temp',
-            line: { color: '#2f86eb', width: 2 },
+            line: { color: isDark ? '#5e9ad6' : '#74b9ff', width: 2 },
             yaxis: 'y2',
             connectgaps: true,
             hovertemplate: '%{x|%b %d}<br>Avg Min: %{y:.1f}' + tempUnit + '<extra></extra>'
@@ -2244,7 +2313,7 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
             x: dates, y: actualMinByDay,
             type: 'scatter', mode: 'lines',
             name: `${sYear} Min Temp`,
-            line: { color: isDark ? '#a3b1ff' : '#1a237e', width: 1.6 },
+            line: { color: isDark ? '#4da3ff' : '#0b5ed7', width: 1.6 },
             yaxis: 'y2',
             connectgaps: true,
             hovertemplate: '%{x|%b %d}<br>' + sYear + ' Min: %{y:.1f}' + tempUnit + '<extra></extra>'
@@ -2299,4 +2368,13 @@ function renderWindowCharts(windowRows, histAverages, sYear, dates, rangeText, s
       b.closest('.tab-content').querySelectorAll('details.card-group').forEach(function (d) { d.open = open; });
     });
   });
+
+  // Station bar: gets a soft background and shadow once it is pinned to the top of the screen
+  (function () {
+    const bar = document.getElementById('stationHeader'), sentinel = document.getElementById('stationSentinel');
+    if (!bar || !sentinel || !('IntersectionObserver' in window)) return;
+    new IntersectionObserver(function (entries) {
+      bar.classList.toggle('stuck', !entries[0].isIntersecting);
+    }, { threshold: 0 }).observe(sentinel);
+  })();
 });
